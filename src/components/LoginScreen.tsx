@@ -34,7 +34,7 @@ export function LoginScreen({ appTitle, notice, onLogin }: Props) {
             <Star className="size-9 fill-yellow-300 text-yellow-300" aria-hidden />
           </span>
           <h1 className="text-2xl font-bold break-words">{appTitle}</h1>
-          <p className="mt-1 text-sm text-slate-500">함께 모아 100점을 달성해요</p>
+          <p className="mt-1 text-sm text-slate-500">함께 모아 목표 점수를 달성해요</p>
         </div>
 
         {notice && <p className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{notice}</p>}

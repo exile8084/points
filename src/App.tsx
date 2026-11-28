@@ -1,6 +1,7 @@
 import { History, House, LoaderCircle, RefreshCw, Settings, ShieldAlert, TriangleAlert, WifiOff } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ConfirmDialog, type Confirmation } from './components/ConfirmDialog';
+import { GoalSettings } from './components/GoalSettings';
 import { Header } from './components/Header';
 import { HistoryView } from './components/HistoryView';
 import { LoginScreen } from './components/LoginScreen';
@@ -83,10 +84,10 @@ export default function App() {
   }
 
   const activeTab: Tab = tab === 'manage' && !isAdmin ? 'home' : tab;
-  const { season, goal, undoableLog, defaultPasswords } = status;
+  const { season, undoableLog, defaultPasswords } = status;
 
   const askNextSeason = () => {
-    const carry = Math.max(0, season.currentPoints - goal);
+    const carry = Math.max(0, season.currentPoints - season.goal);
     setConfirmation({
       title: `${season.number + 1}회차를 시작할까요?`,
       message: `${season.number}회차를 마감하고, 초과한 ${carry}점을 이월해 새 회차를 시작합니다. 마감한 회차는 되돌릴 수 없습니다.`,
@@ -103,7 +104,7 @@ export default function App() {
     if (!undoableLog) return;
     setConfirmation({
       title: '마지막 기록을 되돌릴까요?',
-      message: `'${undoableLog.title} ${formatDelta(undoableLog.delta)}' 기록을 삭제하고 점수를 ${season.currentPoints - undoableLog.delta}점으로 되돌립니다.`,
+      message: `'${undoableLog.title} ${formatDelta(undoableLog.delta)}' 기록을 취소하고 점수를 ${season.currentPoints - undoableLog.delta}점으로 되돌립니다.`,
       confirmLabel: '되돌리기',
       danger: true,
       onConfirm: () =>
@@ -192,7 +193,7 @@ export default function App() {
         {activeTab === 'home' && (
           <div className="grid grid-cols-1 items-start gap-4 sm:gap-6 lg:grid-cols-5">
             <div className="flex min-w-0 flex-col gap-4 sm:gap-6 lg:col-span-3">
-              <ScoreCard season={season} goal={goal} isAdmin={isAdmin} busy={busy} onNextSeason={askNextSeason} />
+              <ScoreCard season={season} isAdmin={isAdmin} busy={busy} onNextSeason={askNextSeason} />
               <RulePanel
                 rules={status.rules}
                 isAdmin={isAdmin}
@@ -225,7 +226,7 @@ export default function App() {
         {activeTab === 'history' && (
           <HistoryView
             seasons={status.seasons}
-            goal={goal}
+            role={status.role}
             revision={status.revision}
             onUnauthorized={points.expireSession}
           />
@@ -238,6 +239,7 @@ export default function App() {
             </div>
             <div className="flex min-w-0 flex-col gap-4 sm:gap-6 lg:col-span-2">
               <TitleSettings appTitle={status.appTitle} busy={busy} mutate={mutate} />
+              <GoalSettings season={season} busy={busy} mutate={mutate} />
               <PasswordSettings busy={busy} mutate={mutate} />
               <SeasonSettings season={season} busy={busy} onReset={askResetSeason} />
             </div>

@@ -4,16 +4,16 @@ import type { Season } from '../lib/types';
 
 interface Props {
   season: Season;
-  goal: number;
   isAdmin: boolean;
   busy: boolean;
   onNextSeason: () => void;
 }
 
-export function ScoreCard({ season, goal, isAdmin, busy, onNextSeason }: Props) {
-  const points = season.currentPoints;
+export function ScoreCard({ season, isAdmin, busy, onNextSeason }: Props) {
+  const { currentPoints: points, goal } = season;
   const achieved = points >= goal;
-  const percent = Math.min(100, Math.max(0, (points / goal) * 100));
+  // 먼저 100 을 곱해야 29/100 이 28% 로 내림되는 부동소수점 오차가 없습니다.
+  const percent = Math.min(100, Math.max(0, (points * 100) / goal));
 
   return (
     <section className={`card ${achieved ? 'border-amber-300 bg-linear-to-b from-amber-50 to-white' : ''}`}>

@@ -5,6 +5,8 @@ export interface Season {
   number: number;
   startPoints: number;
   currentPoints: number;
+  /** 이 회차의 목표 점수 */
+  goal: number;
   startedAt: string;
   endedAt: string | null;
   /** 규칙 적용 기록 수 (이월 기록 제외) */
@@ -26,12 +28,13 @@ export interface LogEntry {
   delta: number;
   total: number;
   createdAt: string;
+  /** 되돌린 시각. 되돌리지 않은 기록은 null */
+  undoneAt: string | null;
 }
 
 export interface Status {
   appTitle: string;
   role: Role;
-  goal: number;
   /** 데이터가 바뀔 때마다 증가 */
   revision: number;
   season: Season;

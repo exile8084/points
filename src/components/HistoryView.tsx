@@ -1,8 +1,8 @@
-import { Archive, History, LoaderCircle } from 'lucide-react';
+import { Archive, History, LoaderCircle, Square, SquareCheck } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/api';
 import { formatDate } from '../lib/format';
-import type { LogEntry, Season } from '../lib/types';
+import type { LogEntry, Role, Season } from '../lib/types';
 import { LogList } from './LogList';
 
 const PAGE_SIZE = 50;
@@ -10,13 +10,16 @@ const MAX_PAGE_SIZE = 200;
 
 interface Props {
   seasons: Season[];
-  goal: number;
+  role: Role;
   revision: number;
   onUnauthorized: () => void;
 }
 
-export function HistoryView({ seasons, goal, revision, onUnauthorized }: Props) {
+export function HistoryView({ seasons, role, revision, onUnauthorized }: Props) {
   const [filter, setFilter] = useState<number | undefined>(undefined);
+  const [showUndone, setShowUndone] = useState(false);
+  const isAdmin = role === 'admin';
+  const includeUndone = isAdmin && showUndone;
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -27,7 +30,7 @@ export function HistoryView({ seasons, goal, revision, onUnauthorized }: Props) 
   const pastSeasons = seasons.filter((season) => season.endedAt !== null);
 
   const load = useCallback(
-    async (season: number | undefined, before?: number) => {
+    async (season: number | undefined, withUndone: boolean, before?: number) => {
       const requestId = ++latest.current;
       setLoading(true);
       setError(null);
@@ -36,7 +39,7 @@ export function HistoryView({ seasons, goal, revision, onUnauthorized }: Props) 
         const limit = before
           ? PAGE_SIZE
           : Math.min(MAX_PAGE_SIZE, Math.max(PAGE_SIZE, loaded.current));
-        const page = await api.logs({ season, before, limit });
+        const page = await api.logs({ season, before, limit, includeUndone: withUndone ? 1 : undefined });
         if (requestId !== latest.current) return;
         setLogs((previous) => {
           const next = before ? [...previous, ...page.logs] : page.logs;
@@ -56,15 +59,26 @@ export function HistoryView({ seasons, goal, revision, onUnauthorized }: Props) 
   );
 
   useEffect(() => {
-    void load(filter);
-  }, [filter, revision, load]);
+    void load(filter, includeUndone);
+  }, [filter, includeUndone, revision, load]);
 
-  const changeFilter = (next: number | undefined) => {
-    if (next === filter) return;
+  // 조회 조건이 바뀌면 첫 페이지부터 다시 보여 줍니다.
+  const clearList = () => {
     loaded.current = 0;
     setLogs([]);
     setHasMore(false);
+    setLoading(true);
+  };
+
+  const changeFilter = (next: number | undefined) => {
+    if (next === filter) return;
+    clearList();
     setFilter(next);
+  };
+
+  const toggleUndone = () => {
+    clearList();
+    setShowUndone((previous) => !previous);
   };
 
   return (
@@ -89,6 +103,22 @@ export function HistoryView({ seasons, goal, revision, onUnauthorized }: Props) 
           </select>
         </div>
 
+        {isAdmin && (
+          <button
+            type="button"
+            aria-pressed={showUndone}
+            onClick={toggleUndone}
+            className={`btn mt-3 w-full border sm:w-auto ${
+              showUndone
+                ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            {showUndone ? <SquareCheck className="size-4" aria-hidden /> : <Square className="size-4" aria-hidden />}
+            되돌린 기록 포함
+          </button>
+        )}
+
         {logs.length > 0 && <LogList logs={logs} showSeason={filter === undefined} />}
         {!loading && !error && logs.length === 0 && (
           <p className="py-10 text-center text-sm text-slate-500">아직 기록이 없습니다.</p>
@@ -96,7 +126,7 @@ export function HistoryView({ seasons, goal, revision, onUnauthorized }: Props) 
         {error && (
           <div role="alert" className="py-4 text-center text-sm text-rose-600">
             <p>{error}</p>
-            <button type="button" className="btn btn-secondary mt-2" onClick={() => void load(filter)}>
+            <button type="button" className="btn btn-secondary mt-2" onClick={() => void load(filter, includeUndone)}>
               다시 시도
             </button>
           </div>
@@ -109,7 +139,7 @@ export function HistoryView({ seasons, goal, revision, onUnauthorized }: Props) 
             type="button"
             className="btn btn-secondary mt-2 w-full"
             disabled={loading}
-            onClick={() => void load(filter, logs[logs.length - 1]?.id)}
+            onClick={() => void load(filter, includeUndone, logs[logs.length - 1]?.id)}
           >
             {loading ? '불러오는 중…' : '더 보기'}
           </button>
@@ -144,7 +174,8 @@ export function HistoryView({ seasons, goal, revision, onUnauthorized }: Props) 
                     {formatDate(season.startedAt)} ~ {season.endedAt && formatDate(season.endedAt)}
                   </span>
                   <span className="block text-xs text-slate-500">
-                    적용 {season.logCount}건 · 다음 회차로 {Math.max(0, season.currentPoints - goal)}점 이월
+                    목표 {season.goal}점 · 적용 {season.logCount}건 · 다음 회차로{' '}
+                    {Math.max(0, season.currentPoints - season.goal)}점 이월
                   </span>
                 </button>
               </li>
