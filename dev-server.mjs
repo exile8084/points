@@ -12,7 +12,9 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
-const GOAL = 100;
+const DEFAULT_GOAL = 100;
+const GOAL_MIN = 1;
+const GOAL_MAX = 100000;
 const COOKIE_NAME = 'points_token';
 const TOKEN_TTL = 10368000; // 120일
 const DEFAULT_PASSWORDS = { member: '1234', admin: 'admin1234' };
@@ -82,6 +84,11 @@ const setSetting = (key, value) => run('INSERT OR REPLACE INTO settings (key, va
 const bumpRevision = () => setSetting('revision', Number(getSetting('revision')) + 1);
 // app_title 이 없는 기존 DB 는 기본 제목을 씁니다.
 const getAppTitle = () => getSetting('app_title') || DEFAULT_APP_TITLE;
+// 새 회차에 적용할 목표 점수
+const getGoalPoints = () => {
+  const goal = Number(getSetting('goal_points'));
+  return Number.isInteger(goal) && goal >= GOAL_MIN && goal <= GOAL_MAX ? goal : DEFAULT_GOAL;
+};
 
 function initializeDatabase() {
   if (fetchOne('PRAGMA user_version').user_version >= 1) return;
@@ -123,6 +130,7 @@ function initializeDatabase() {
         admin_default: 1,
         revision: 1,
         app_title: DEFAULT_APP_TITLE,
+        goal_points: DEFAULT_GOAL,
         // PHP 는 secret.php 에 저장합니다. 개발 DB 는 웹에 노출되지 않으므로 여기에 둡니다.
         secret: randomBytes(32).toString('hex'),
       };
@@ -140,7 +148,26 @@ function initializeDatabase() {
   });
 }
 
+const hasColumn = (table, column) => fetchAll(`PRAGMA table_info(${table})`).some((row) => row.name === column);
+
+/** 이전 버전에서 만든 DB 에 없는 컬럼을 추가합니다. 기존 데이터는 유지됩니다. */
+function migrateDatabase() {
+  const missing = [
+    ['logs', 'undone_at', 'TEXT NULL'],
+    ['seasons', 'goal', `INTEGER NOT NULL DEFAULT ${DEFAULT_GOAL}`],
+  ].filter(([table, column]) => !hasColumn(table, column));
+  if (missing.length === 0) return;
+  transaction(() => {
+    for (const [table, column, definition] of missing) {
+      // 쓰기 잠금을 기다리는 사이 다른 프로세스가 추가했을 수 있어 다시 확인합니다.
+      if (!hasColumn(table, column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+    run("INSERT OR IGNORE INTO settings (key, value) VALUES ('goal_points', ?)", String(DEFAULT_GOAL));
+  });
+}
+
 initializeDatabase();
+migrateDatabase();
 
 // ---------------------------------------------------------------------------
 // 인증 (HMAC-SHA256 서명 HttpOnly 쿠키)
@@ -243,6 +270,7 @@ const seasonDto = (row) => ({
   number: row.number,
   startPoints: row.start_points,
   currentPoints: row.current_points,
+  goal: row.goal,
   startedAt: row.started_at,
   endedAt: row.ended_at,
   logCount: row.log_count,
@@ -257,6 +285,7 @@ const logDto = (row) => ({
   delta: row.delta,
   total: row.total,
   createdAt: row.created_at,
+  undoneAt: row.undone_at,
 });
 
 function activeSeason() {
@@ -265,9 +294,10 @@ function activeSeason() {
   return row;
 }
 
-function queryLogs(seasonId, before, limit) {
+function queryLogs(seasonId, before, limit, includeUndone = false) {
   const where = [];
   const params = [];
+  if (!includeUndone) where.push('l.undone_at IS NULL');
   if (seasonId !== null) {
     where.push('l.season_id = ?');
     params.push(seasonId);
@@ -285,7 +315,8 @@ function queryLogs(seasonId, before, limit) {
 
 function buildStatus(role) {
   const seasons = fetchAll(`SELECT s.*,
-      (SELECT COUNT(*) FROM logs l WHERE l.season_id = s.id AND l.type = 'rule') AS log_count
+      (SELECT COUNT(*) FROM logs l
+        WHERE l.season_id = s.id AND l.type = 'rule' AND l.undone_at IS NULL) AS log_count
     FROM seasons s ORDER BY s.number DESC`).map(seasonDto);
   const season = seasons.find((item) => item.endedAt === null);
   if (!season) throw new ApiError(500, '진행 중인 회차가 없습니다.');
@@ -293,7 +324,7 @@ function buildStatus(role) {
   const status = {
     appTitle: getAppTitle(),
     role,
-    goal: GOAL,
+    goal: season.goal,
     revision: Number(getSetting('revision')),
     season,
     seasons,
@@ -335,11 +366,15 @@ const adminActions = {
     const logId = toId(body.logId);
     transaction(() => {
       const season = activeSeason();
-      const last = fetchOne('SELECT * FROM logs WHERE season_id = ? ORDER BY id DESC LIMIT 1', season.id);
+      const last = fetchOne(
+        'SELECT * FROM logs WHERE season_id = ? AND undone_at IS NULL ORDER BY id DESC LIMIT 1',
+        season.id,
+      );
       if (!last || last.type !== 'rule') throw new ApiError(409, '이번 회차에 되돌릴 기록이 없습니다.');
       if (last.id !== logId) throw new ApiError(409, '그 사이 기록이 변경되었습니다. 확인 후 다시 시도하세요.');
       run('UPDATE seasons SET current_points = ? WHERE id = ?', season.current_points - last.delta, season.id);
-      run('DELETE FROM logs WHERE id = ?', logId);
+      // 기록은 지우지 않고 되돌린 시각만 남깁니다.
+      run('UPDATE logs SET undone_at = ? WHERE id = ?', nowIso(), logId);
       bumpRevision();
     });
   },
@@ -349,15 +384,15 @@ const adminActions = {
     transaction(() => {
       const season = activeSeason();
       if (season.id !== seasonId) throw new ApiError(409, '이미 다음 회차가 시작되었습니다.');
-      if (season.current_points < GOAL) {
-        throw new ApiError(409, `목표 ${GOAL}점을 달성해야 다음 회차를 시작할 수 있습니다.`);
+      if (season.current_points < season.goal) {
+        throw new ApiError(409, `목표 ${season.goal}점을 달성해야 다음 회차를 시작할 수 있습니다.`);
       }
-      const carry = Math.max(0, season.current_points - GOAL);
+      const carry = Math.max(0, season.current_points - season.goal);
       const now = nowIso();
       run('UPDATE seasons SET ended_at = ? WHERE id = ?', now, seasonId);
       const { lastInsertRowid } = run(
-        'INSERT INTO seasons (number, start_points, current_points, started_at) VALUES (?, ?, ?, ?)',
-        season.number + 1, carry, carry, now,
+        'INSERT INTO seasons (number, start_points, current_points, goal, started_at) VALUES (?, ?, ?, ?, ?)',
+        season.number + 1, carry, carry, getGoalPoints(), now,
       );
       run(
         "INSERT INTO logs (season_id, type, title, delta, total, created_at) VALUES (?, 'carryover', ?, ?, ?, ?)",
@@ -383,6 +418,18 @@ const adminActions = {
     const title = parseText(body.title, APP_TITLE_MAX, `제목은 1~${APP_TITLE_MAX}자로 입력하세요.`);
     transaction(() => {
       setSetting('app_title', title);
+      bumpRevision();
+    });
+  },
+
+  // 목표 점수는 진행 중인 회차부터 적용합니다. 마감한 회차의 목표는 바꾸지 않습니다.
+  update_goal(body) {
+    const message = `목표 점수는 ${GOAL_MIN}~${GOAL_MAX} 사이의 정수여야 합니다.`;
+    const goal = toInteger(body.goal, GOAL_MIN, GOAL_MAX, message);
+    transaction(() => {
+      const season = activeSeason();
+      setSetting('goal_points', goal);
+      run('UPDATE seasons SET goal = ? WHERE id = ?', goal, season.id);
       bumpRevision();
     });
   },
@@ -491,7 +538,7 @@ async function handle(req, res, url) {
   }
   if (action === 'status') return buildStatus(requireLogin(req));
   if (action === 'logs') {
-    requireLogin(req);
+    const role = requireLogin(req);
     const query = (key, min, max) => {
       const value = url.searchParams.get(key);
       if (value === null || value === '') return null;
@@ -500,7 +547,9 @@ async function handle(req, res, url) {
       return toInteger(Number(value), min, max, message);
     };
     const limit = query('limit', 1, 200) ?? 50;
-    const logs = queryLogs(query('season', 1, MAX_ID), query('before', 1, MAX_ID), limit + 1);
+    const includeUndone = query('includeUndone', 0, 1) === 1;
+    if (includeUndone && role !== 'admin') throw new ApiError(403, '되돌린 기록은 관리자만 볼 수 있습니다.');
+    const logs = queryLogs(query('season', 1, MAX_ID), query('before', 1, MAX_ID), limit + 1, includeUndone);
     return { logs: logs.slice(0, limit), hasMore: logs.length > limit };
   }
 

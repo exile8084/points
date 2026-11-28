@@ -11,7 +11,9 @@
 
 declare(strict_types=1);
 
-const GOAL = 100;
+const DEFAULT_GOAL = 100;
+const GOAL_MIN = 1;
+const GOAL_MAX = 100000;
 const COOKIE_NAME = 'points_token';
 const TOKEN_TTL = 10368000; // 120일
 const DEFAULT_MEMBER_PASSWORD = '1234';
@@ -130,7 +132,39 @@ function open_database(): PDO
     if ($version < 1) {
         initialize_database($db);
     }
+    migrate_database($db);
     return $db;
+}
+
+function has_column(PDO $db, string $table, string $column): bool
+{
+    // $table 은 코드에 적힌 고정 이름만 전달합니다.
+    $columns = run($db, 'PRAGMA table_info(' . $table . ')')->fetchAll();
+    return in_array($column, array_column($columns, 'name'), true);
+}
+
+/** 이전 버전에서 만든 DB 에 없는 컬럼을 추가합니다. 기존 데이터는 유지됩니다. */
+function migrate_database(PDO $db): void
+{
+    $columns = [
+        ['logs', 'undone_at', 'TEXT NULL'],
+        ['seasons', 'goal', 'INTEGER NOT NULL DEFAULT ' . DEFAULT_GOAL],
+    ];
+    $missing = array_filter($columns, function (array $item) use ($db) {
+        return !has_column($db, $item[0], $item[1]);
+    });
+    if (!$missing) {
+        return;
+    }
+    transaction($db, function () use ($db, $missing) {
+        foreach ($missing as list($table, $column, $definition)) {
+            // 쓰기 잠금을 기다리는 사이 다른 요청이 추가했을 수 있어 다시 확인합니다.
+            if (!has_column($db, $table, $column)) {
+                $db->exec("ALTER TABLE $table ADD COLUMN $column $definition");
+            }
+        }
+        run($db, "INSERT OR IGNORE INTO settings (key, value) VALUES ('goal_points', ?)", [(string) DEFAULT_GOAL]);
+    });
 }
 
 function initialize_database(PDO $db): void
@@ -171,6 +205,7 @@ function initialize_database(PDO $db): void
                 'admin_default' => '1',
                 'revision' => '1',
                 'app_title' => DEFAULT_APP_TITLE,
+                'goal_points' => (string) DEFAULT_GOAL,
             ];
             foreach ($defaults as $key => $value) {
                 run($db, 'INSERT INTO settings (key, value) VALUES (?, ?)', [$key, $value]);
@@ -205,6 +240,13 @@ function get_app_title(PDO $db): string
 {
     $title = get_setting($db, 'app_title');
     return $title === '' ? DEFAULT_APP_TITLE : $title;
+}
+
+/** 새 회차에 적용할 목표 점수 */
+function get_goal_points(PDO $db): int
+{
+    $goal = (int) get_setting($db, 'goal_points');
+    return $goal >= GOAL_MIN && $goal <= GOAL_MAX ? $goal : DEFAULT_GOAL;
 }
 
 /** 화면 갱신 판단용 변경 번호 */
@@ -406,6 +448,7 @@ function season_dto(array $row): array
         'number' => (int) $row['number'],
         'startPoints' => (int) $row['start_points'],
         'currentPoints' => (int) $row['current_points'],
+        'goal' => (int) $row['goal'],
         'startedAt' => $row['started_at'],
         'endedAt' => $row['ended_at'],
         'logCount' => (int) $row['log_count'],
@@ -423,6 +466,7 @@ function log_dto(array $row): array
         'delta' => (int) $row['delta'],
         'total' => (int) $row['total'],
         'createdAt' => $row['created_at'],
+        'undoneAt' => $row['undone_at'],
     ];
 }
 
@@ -435,10 +479,13 @@ function active_season(PDO $db): array
     return $row;
 }
 
-function query_logs(PDO $db, $seasonId, $before, int $limit): array
+function query_logs(PDO $db, $seasonId, $before, int $limit, bool $includeUndone = false): array
 {
     $where = [];
     $params = [];
+    if (!$includeUndone) {
+        $where[] = 'l.undone_at IS NULL';
+    }
     if ($seasonId !== null) {
         $where[] = 'l.season_id = ?';
         $params[] = $seasonId;
@@ -459,7 +506,8 @@ function build_status(PDO $db, string $role): array
     $db->exec('BEGIN');
     try {
         $seasons = array_map('season_dto', run($db, "SELECT s.*,
-                (SELECT COUNT(*) FROM logs l WHERE l.season_id = s.id AND l.type = 'rule') AS log_count
+                (SELECT COUNT(*) FROM logs l
+                    WHERE l.season_id = s.id AND l.type = 'rule' AND l.undone_at IS NULL) AS log_count
             FROM seasons s ORDER BY s.number DESC")->fetchAll());
         $active = null;
         foreach ($seasons as $season) {
@@ -479,13 +527,13 @@ function build_status(PDO $db, string $role): array
         $status = [
             'appTitle' => get_app_title($db),
             'role' => $role,
-            'goal' => GOAL,
+            'goal' => $active['goal'],
             'revision' => (int) get_setting($db, 'revision'),
             'season' => $active,
             'seasons' => $seasons,
             'rules' => $rules,
             'recentLogs' => $recent,
-            // 되돌리기는 진행 중인 회차의 마지막 기록이 규칙 적용일 때만 가능
+            // 되돌리기는 진행 중인 회차의 되돌리지 않은 마지막 기록이 규칙 적용일 때만 가능
             'undoableLog' => ($recent && $recent[0]['type'] === 'rule') ? $recent[0] : null,
         ];
         if ($role === 'admin') {
@@ -549,7 +597,8 @@ function action_undo(PDO $db, array $body): void
     $logId = to_id($body['logId'] ?? null);
     transaction($db, function () use ($db, $logId) {
         $season = active_season($db);
-        $last = fetch_one($db, 'SELECT * FROM logs WHERE season_id = ? ORDER BY id DESC LIMIT 1', [(int) $season['id']]);
+        $last = fetch_one($db, 'SELECT * FROM logs WHERE season_id = ? AND undone_at IS NULL ORDER BY id DESC LIMIT 1',
+            [(int) $season['id']]);
         if ($last === null || $last['type'] !== 'rule') {
             throw new ApiError(409, '이번 회차에 되돌릴 기록이 없습니다.');
         }
@@ -559,7 +608,8 @@ function action_undo(PDO $db, array $body): void
         }
         run($db, 'UPDATE seasons SET current_points = ? WHERE id = ?',
             [(int) $season['current_points'] - (int) $last['delta'], (int) $season['id']]);
-        run($db, 'DELETE FROM logs WHERE id = ?', [$logId]);
+        // 기록은 지우지 않고 되돌린 시각만 남깁니다.
+        run($db, 'UPDATE logs SET undone_at = ? WHERE id = ?', [now_iso(), $logId]);
         bump_revision($db);
     });
 }
@@ -573,15 +623,16 @@ function action_next_season(PDO $db, array $body): void
             throw new ApiError(409, '이미 다음 회차가 시작되었습니다.');
         }
         $current = (int) $season['current_points'];
-        if ($current < GOAL) {
-            throw new ApiError(409, '목표 ' . GOAL . '점을 달성해야 다음 회차를 시작할 수 있습니다.');
+        $goal = (int) $season['goal'];
+        if ($current < $goal) {
+            throw new ApiError(409, '목표 ' . $goal . '점을 달성해야 다음 회차를 시작할 수 있습니다.');
         }
-        $carry = max(0, $current - GOAL);
+        $carry = max(0, $current - $goal);
         $number = (int) $season['number'];
         $now = now_iso();
         run($db, 'UPDATE seasons SET ended_at = ? WHERE id = ?', [$now, $seasonId]);
-        run($db, 'INSERT INTO seasons (number, start_points, current_points, started_at) VALUES (?, ?, ?, ?)',
-            [$number + 1, $carry, $carry, $now]);
+        run($db, 'INSERT INTO seasons (number, start_points, current_points, goal, started_at) VALUES (?, ?, ?, ?, ?)',
+            [$number + 1, $carry, $carry, get_goal_points($db), $now]);
         $newId = (int) $db->lastInsertId();
         run($db, "INSERT INTO logs (season_id, type, title, delta, total, created_at) VALUES (?, 'carryover', ?, ?, ?, ?)",
             [$newId, $number . '회차 이월 포인트', $carry, $carry, $now]);
@@ -609,6 +660,19 @@ function action_update_title(PDO $db, array $body): void
     $title = parse_text($body['title'] ?? null, APP_TITLE_MAX, '제목은 1~' . APP_TITLE_MAX . '자로 입력하세요.');
     transaction($db, function () use ($db, $title) {
         set_setting($db, 'app_title', $title);
+        bump_revision($db);
+    });
+}
+
+/** 목표 점수는 진행 중인 회차부터 적용합니다. 마감한 회차의 목표는 바꾸지 않습니다. */
+function action_update_goal(PDO $db, array $body): void
+{
+    $goal = to_integer($body['goal'] ?? null, GOAL_MIN, GOAL_MAX,
+        '목표 점수는 ' . GOAL_MIN . '~' . GOAL_MAX . ' 사이의 정수여야 합니다.');
+    transaction($db, function () use ($db, $goal) {
+        $season = active_season($db);
+        set_setting($db, 'goal_points', (string) $goal);
+        run($db, 'UPDATE seasons SET goal = ? WHERE id = ?', [$goal, (int) $season['id']]);
         bump_revision($db);
     });
 }
@@ -692,6 +756,7 @@ function handle_request(): void
         'next_season' => 'POST',
         'reset_season' => 'POST',
         'update_title' => 'POST',
+        'update_goal' => 'POST',
         'rule_create' => 'POST',
         'rule_update' => 'POST',
         'rule_delete' => 'POST',
@@ -724,7 +789,7 @@ function handle_request(): void
             respond(build_status($db, require_login($db)));
             return;
         case 'logs':
-            require_login($db);
+            $role = require_login($db);
             $query = function (string $key, int $min, int $max) {
                 if (!isset($_GET[$key]) || $_GET[$key] === '') {
                     return null;
@@ -736,8 +801,13 @@ function handle_request(): void
                 return to_integer((float) $value, $min, $max, '잘못된 조회 조건입니다.');
             };
             $limit = $query('limit', 1, 200) ?? 50;
+            $includeUndone = $query('includeUndone', 0, 1) === 1;
+            if ($includeUndone && $role !== 'admin') {
+                throw new ApiError(403, '되돌린 기록은 관리자만 볼 수 있습니다.');
+            }
             // 한 건 더 읽어 다음 페이지가 있는지 확인합니다.
-            $logs = query_logs($db, $query('season', 1, 2147483647), $query('before', 1, 2147483647), $limit + 1);
+            $logs = query_logs($db, $query('season', 1, 2147483647), $query('before', 1, 2147483647), $limit + 1,
+                $includeUndone);
             respond(['logs' => array_slice($logs, 0, $limit), 'hasMore' => count($logs) > $limit]);
             return;
     }
@@ -758,6 +828,9 @@ function handle_request(): void
             break;
         case 'update_title':
             action_update_title($db, $body);
+            break;
+        case 'update_goal':
+            action_update_goal($db, $body);
             break;
         case 'rule_create':
             action_rule_save($db, $body, false);
