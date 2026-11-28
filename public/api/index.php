@@ -13,12 +13,14 @@ declare(strict_types=1);
 
 const GOAL = 100;
 const COOKIE_NAME = 'points_token';
-const TOKEN_TTL = 2592000; // 30일
+const TOKEN_TTL = 10368000; // 120일
 const DEFAULT_MEMBER_PASSWORD = '1234';
 const DEFAULT_ADMIN_PASSWORD = 'admin1234';
 const PASSWORD_MIN = 4;
 const PASSWORD_MAX_BYTES = 72; // bcrypt 한계
 const TITLE_MAX = 40;
+const DEFAULT_APP_TITLE = '포인트 적립';
+const APP_TITLE_MAX = 30;
 const DELTA_MAX = 1000;
 const DATA_DIR = __DIR__ . '/data';
 
@@ -168,6 +170,7 @@ function initialize_database(PDO $db): void
                 'member_default' => '1',
                 'admin_default' => '1',
                 'revision' => '1',
+                'app_title' => DEFAULT_APP_TITLE,
             ];
             foreach ($defaults as $key => $value) {
                 run($db, 'INSERT INTO settings (key, value) VALUES (?, ?)', [$key, $value]);
@@ -195,6 +198,13 @@ function get_setting(PDO $db, string $key): string
 function set_setting(PDO $db, string $key, string $value): void
 {
     run($db, 'INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [$key, $value]);
+}
+
+/** app_title 이 없는 기존 DB 는 기본 제목을 씁니다. */
+function get_app_title(PDO $db): string
+{
+    $title = get_setting($db, 'app_title');
+    return $title === '' ? DEFAULT_APP_TITLE : $title;
 }
 
 /** 화면 갱신 판단용 변경 번호 */
@@ -359,14 +369,24 @@ function to_id($value): int
     return to_integer($value, 1, 2147483647, '잘못된 ID 입니다.');
 }
 
+/**
+ * 앞뒤 공백을 제거하고 글자 수를 확인합니다.
+ *
+ * @param mixed $value
+ */
+function parse_text($value, int $max, string $message): string
+{
+    $text = is_string($value) ? (string) preg_replace('/^\s+|\s+$/u', '', $value) : '';
+    $length = (int) preg_match_all('/./us', $text);
+    if ($length < 1 || $length > $max) {
+        throw new ApiError(400, $message);
+    }
+    return $text;
+}
+
 function parse_rule(array $body): array
 {
-    $title = $body['title'] ?? null;
-    $title = is_string($title) ? (string) preg_replace('/^\s+|\s+$/u', '', $title) : '';
-    $length = (int) preg_match_all('/./us', $title);
-    if ($length < 1 || $length > TITLE_MAX) {
-        throw new ApiError(400, '규칙 이름은 1~' . TITLE_MAX . '자로 입력하세요.');
-    }
+    $title = parse_text($body['title'] ?? null, TITLE_MAX, '규칙 이름은 1~' . TITLE_MAX . '자로 입력하세요.');
     $message = '점수는 -' . DELTA_MAX . '~' . DELTA_MAX . ' 사이의 0이 아닌 정수여야 합니다.';
     $delta = to_integer($body['delta'] ?? null, -DELTA_MAX, DELTA_MAX, $message);
     if ($delta === 0) {
@@ -457,6 +477,7 @@ function build_status(PDO $db, string $role): array
         $recent = query_logs($db, $active['id'], null, 5);
 
         $status = [
+            'appTitle' => get_app_title($db),
             'role' => $role,
             'goal' => GOAL,
             'revision' => (int) get_setting($db, 'revision'),
@@ -568,6 +589,30 @@ function action_next_season(PDO $db, array $body): void
     });
 }
 
+/** 진행 중인 회차의 점수와 기록만 지웁니다. 마감한 회차는 건드리지 않습니다. */
+function action_reset_season(PDO $db, array $body): void
+{
+    $seasonId = to_id($body['seasonId'] ?? null);
+    transaction($db, function () use ($db, $seasonId) {
+        $season = active_season($db);
+        if ((int) $season['id'] !== $seasonId) {
+            throw new ApiError(409, '그 사이 회차가 변경되었습니다. 확인 후 다시 시도하세요.');
+        }
+        run($db, 'DELETE FROM logs WHERE season_id = ?', [$seasonId]);
+        run($db, 'UPDATE seasons SET start_points = 0, current_points = 0 WHERE id = ?', [$seasonId]);
+        bump_revision($db);
+    });
+}
+
+function action_update_title(PDO $db, array $body): void
+{
+    $title = parse_text($body['title'] ?? null, APP_TITLE_MAX, '제목은 1~' . APP_TITLE_MAX . '자로 입력하세요.');
+    transaction($db, function () use ($db, $title) {
+        set_setting($db, 'app_title', $title);
+        bump_revision($db);
+    });
+}
+
 function action_rule_save(PDO $db, array $body, bool $isUpdate): void
 {
     $id = $isUpdate ? to_id($body['id'] ?? null) : 0;
@@ -637,6 +682,7 @@ function handle_request(): void
 {
     $action = isset($_GET['action']) && is_string($_GET['action']) ? $_GET['action'] : '';
     $methods = [
+        'meta' => 'GET',
         'status' => 'GET',
         'logs' => 'GET',
         'login' => 'POST',
@@ -644,6 +690,8 @@ function handle_request(): void
         'apply' => 'POST',
         'undo' => 'POST',
         'next_season' => 'POST',
+        'reset_season' => 'POST',
+        'update_title' => 'POST',
         'rule_create' => 'POST',
         'rule_update' => 'POST',
         'rule_delete' => 'POST',
@@ -661,6 +709,10 @@ function handle_request(): void
     $db = open_database();
 
     switch ($action) {
+        case 'meta':
+            // 로그인 화면에도 제목이 필요해 인증 없이 제공합니다.
+            respond(['appTitle' => get_app_title($db)]);
+            return;
         case 'login':
             action_login($db, $body);
             return;
@@ -700,6 +752,12 @@ function handle_request(): void
             break;
         case 'next_season':
             action_next_season($db, $body);
+            break;
+        case 'reset_season':
+            action_reset_season($db, $body);
+            break;
+        case 'update_title':
+            action_update_title($db, $body);
             break;
         case 'rule_create':
             action_rule_save($db, $body, false);

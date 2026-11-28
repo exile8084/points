@@ -14,11 +14,13 @@ import { fileURLToPath } from 'node:url';
 
 const GOAL = 100;
 const COOKIE_NAME = 'points_token';
-const TOKEN_TTL = 2592000; // 30일
+const TOKEN_TTL = 10368000; // 120일
 const DEFAULT_PASSWORDS = { member: '1234', admin: 'admin1234' };
 const PASSWORD_MIN = 4;
 const PASSWORD_MAX_BYTES = 72;
 const TITLE_MAX = 40;
+const DEFAULT_APP_TITLE = '포인트 적립';
+const APP_TITLE_MAX = 30;
 const DELTA_MAX = 1000;
 const MAX_ID = 2147483647;
 
@@ -78,6 +80,8 @@ function transaction(work) {
 const getSetting = (key) => fetchOne('SELECT value FROM settings WHERE key = ?', key)?.value ?? '';
 const setSetting = (key, value) => run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, String(value));
 const bumpRevision = () => setSetting('revision', Number(getSetting('revision')) + 1);
+// app_title 이 없는 기존 DB 는 기본 제목을 씁니다.
+const getAppTitle = () => getSetting('app_title') || DEFAULT_APP_TITLE;
 
 function initializeDatabase() {
   if (fetchOne('PRAGMA user_version').user_version >= 1) return;
@@ -118,6 +122,7 @@ function initializeDatabase() {
         member_default: 1,
         admin_default: 1,
         revision: 1,
+        app_title: DEFAULT_APP_TITLE,
         // PHP 는 secret.php 에 저장합니다. 개발 DB 는 웹에 노출되지 않으므로 여기에 둡니다.
         secret: randomBytes(32).toString('hex'),
       };
@@ -213,10 +218,16 @@ function toInteger(value, min, max, message) {
 
 const toId = (value) => toInteger(value, 1, MAX_ID, '잘못된 ID 입니다.');
 
+/** 앞뒤 공백을 제거하고 글자 수를 확인합니다. */
+function parseText(value, max, message) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  const length = [...text].length;
+  if (length < 1 || length > max) throw new ApiError(400, message);
+  return text;
+}
+
 function parseRule(body) {
-  const title = typeof body.title === 'string' ? body.title.trim() : '';
-  const length = [...title].length;
-  if (length < 1 || length > TITLE_MAX) throw new ApiError(400, `규칙 이름은 1~${TITLE_MAX}자로 입력하세요.`);
+  const title = parseText(body.title, TITLE_MAX, `규칙 이름은 1~${TITLE_MAX}자로 입력하세요.`);
   const message = `점수는 -${DELTA_MAX}~${DELTA_MAX} 사이의 0이 아닌 정수여야 합니다.`;
   const delta = toInteger(body.delta, -DELTA_MAX, DELTA_MAX, message);
   if (delta === 0) throw new ApiError(400, message);
@@ -280,6 +291,7 @@ function buildStatus(role) {
   if (!season) throw new ApiError(500, '진행 중인 회차가 없습니다.');
   const recentLogs = queryLogs(season.id, null, 5);
   const status = {
+    appTitle: getAppTitle(),
     role,
     goal: GOAL,
     revision: Number(getSetting('revision')),
@@ -355,6 +367,26 @@ const adminActions = {
     });
   },
 
+  // 진행 중인 회차의 점수와 기록만 지웁니다. 마감한 회차는 건드리지 않습니다.
+  reset_season(body) {
+    const seasonId = toId(body.seasonId);
+    transaction(() => {
+      const season = activeSeason();
+      if (season.id !== seasonId) throw new ApiError(409, '그 사이 회차가 변경되었습니다. 확인 후 다시 시도하세요.');
+      run('DELETE FROM logs WHERE season_id = ?', seasonId);
+      run('UPDATE seasons SET start_points = 0, current_points = 0 WHERE id = ?', seasonId);
+      bumpRevision();
+    });
+  },
+
+  update_title(body) {
+    const title = parseText(body.title, APP_TITLE_MAX, `제목은 1~${APP_TITLE_MAX}자로 입력하세요.`);
+    transaction(() => {
+      setSetting('app_title', title);
+      bumpRevision();
+    });
+  },
+
   rule_create(body) {
     const [title, delta] = parseRule(body);
     transaction(() => {
@@ -419,6 +451,7 @@ const adminActions = {
 // ---------------------------------------------------------------------------
 
 const methods = {
+  meta: 'GET',
   status: 'GET',
   logs: 'GET',
   login: 'POST',
@@ -436,6 +469,8 @@ async function handle(req, res, url) {
   }
   const body = req.method === 'POST' ? await readBody(req) : {};
 
+  // 로그인 화면에도 제목이 필요해 인증 없이 제공합니다.
+  if (action === 'meta') return { appTitle: getAppTitle() };
   if (action === 'login') {
     const { password } = body;
     let role = null;
