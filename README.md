@@ -107,6 +107,34 @@ File Station → `web/points/api/data` 우클릭 → 속성 → 권한 → 생�
 3. **`http://NAS주소/points/api/data/points.db` → 반드시 403(접근 거부) 이어야 합니다.** 파일이 다운로드되면 아래를 따르세요.
 4. 관리자로 로그인해 비밀번호를 변경합니다.
 
+### `git pull` 로 업데이트 (선택)
+
+`main` 에 push 하면 GitHub Actions(`.github/workflows/deploy.yml`)가 빌드해 `dist` 내용물을 `deploy` 브랜치에 올립니다.
+NAS 에는 git(패키지 센터의 **Git Server**)과 SSH 접속이 필요합니다.
+
+최초 1회, Actions 실행이 성공한 뒤 NAS 에서 설정합니다. 이미 파일을 업로드한 폴더라면 **먼저 백업하세요.**
+같은 이름의 파일은 덮어쓰며, DB 와 `secret.php` 는 유지됩니다.
+
+```bash
+mkdir -p /volume1/web/points
+cd /volume1/web/points
+git init --separate-git-dir=/volume1/homes/계정이름/points.git   # 저장소는 웹 폴더 밖에 둡니다
+git remote add origin https://github.com/exile8084/Points.git
+git fetch origin deploy
+git checkout -f -t origin/deploy
+```
+
+이후에는 Actions 완료를 확인하고 갱신합니다.
+
+```bash
+cd /volume1/web/points
+git pull
+```
+
+- 비공개 저장소라면 NAS 에 읽기 전용 토큰 또는 배포 키(SSH) 설정이 필요합니다.
+- `git clean -x` 는 DB 까지 삭제하므로 실행하지 마세요.
+- 쓰기 권한(4단계)과 접속 확인(5단계)은 그대로 적용됩니다.
+
 ## DB 파일 보호 (중요)
 
 `.htaccess` 는 **Apache 에서만** 동작합니다. Synology Web Station 의 **Nginx 는 `.htaccess` 를 무시**하므로,
@@ -125,7 +153,8 @@ File Station → `web/points/api/data` 우클릭 → 속성 → 권한 → 생�
 
 ## 업데이트와 백업
 
-- **업데이트:** 다시 빌드해 `dist` 내용물을 덮어씁니다. **NAS 의 `api/data` 폴더는 삭제하지 마세요.**
+- **업데이트 (git 사용):** 아래 `git pull` 방식을 설정했다면 NAS 에서 `git pull` 만 하면 됩니다.
+- **업데이트 (수동):** 다시 빌드해 `dist` 내용물을 덮어씁니다. **NAS 의 `api/data` 폴더는 삭제하지 마세요.**
   빌드 결과에는 DB 가 없으므로 덮어쓰기만 하면 데이터가 유지됩니다. `assets/` 의 이전 파일은 지워도 됩니다.
 - **백업:** `api/data/points.db` 파일을 복사합니다. (점수를 적용하지 않는 시간에 권장)
 - **관리자 비밀번호를 잊은 경우:** `points.db` 와 `secret.php` 를 삭제하면 처음 상태로 초기화됩니다.
