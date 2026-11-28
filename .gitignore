@@ -1,0 +1,10 @@
+node_modules/
+dist/
+
+# 로컬 개발 서버 DB
+.dev-data/
+
+# 실데이터 DB / 비밀키는 절대 커밋하지 않습니다
+public/api/data/*.db
+public/api/data/*.db-*
+public/api/data/secret.php
