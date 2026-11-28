@@ -26,15 +26,15 @@ export function ScoreCard({ season, goal, isAdmin, busy, onNextSeason }: Props) 
 
       <div className="py-6 text-center">
         <p className="text-sm font-medium text-slate-500">우리의 현재 점수</p>
-        <p className="mt-1 flex items-baseline justify-center gap-2">
+        <p className="mt-1 flex flex-wrap items-baseline justify-center gap-x-2">
           <span
-            className={`text-7xl font-extrabold tracking-tight tabular-nums sm:text-8xl ${
+            className={`max-w-full text-7xl font-extrabold tracking-tight break-all tabular-nums sm:text-8xl ${
               achieved ? 'text-amber-600' : points < 0 ? 'text-rose-600' : 'text-indigo-700'
             }`}
           >
             {points}
           </span>
-          <span className="text-xl font-semibold text-slate-400">/ {goal}점</span>
+          <span className="text-xl font-semibold whitespace-nowrap text-slate-400">/ {goal}점</span>
         </p>
       </div>
 
@@ -54,7 +54,7 @@ export function ScoreCard({ season, goal, isAdmin, busy, onNextSeason }: Props) 
           style={{ width: `${percent}%` }}
         />
       </div>
-      <div className="mt-2 flex items-center justify-between text-sm">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 text-sm">
         <span className="font-semibold text-slate-700">{Math.floor(percent)}%</span>
         <span className="flex items-center gap-1 text-slate-500">
           <Target className="size-4" aria-hidden />

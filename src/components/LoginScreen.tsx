@@ -2,11 +2,12 @@ import { Eye, EyeOff, LoaderCircle, LogIn, Star } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 interface Props {
+  appTitle: string;
   notice: string | null;
   onLogin: (password: string) => Promise<void>;
 }
 
-export function LoginScreen({ notice, onLogin }: Props) {
+export function LoginScreen({ appTitle, notice, onLogin }: Props) {
   const [password, setPassword] = useState('');
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,12 +28,12 @@ export function LoginScreen({ notice, onLogin }: Props) {
 
   return (
     <main className="flex min-h-dvh items-center justify-center bg-linear-to-br from-indigo-600 to-violet-700 p-4">
-      <form onSubmit={submit} className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
+      <form onSubmit={submit} className="w-full max-w-sm min-w-0 rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
         <div className="mb-6 text-center">
           <span className="mx-auto mb-4 flex size-16 items-center justify-center rounded-2xl bg-indigo-600">
             <Star className="size-9 fill-yellow-300 text-yellow-300" aria-hidden />
           </span>
-          <h1 className="text-2xl font-bold">포인트 적립</h1>
+          <h1 className="text-2xl font-bold break-words">{appTitle}</h1>
           <p className="mt-1 text-sm text-slate-500">함께 모아 100점을 달성해요</p>
         </div>
 

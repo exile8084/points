@@ -42,6 +42,7 @@ async function request<T>(action: string, options: { body?: object; query?: Reco
 }
 
 export const api = {
+  meta: () => request<{ appTitle: string }>('meta'),
   login: (password: string) => request<{ role: Role }>('login', { body: { password } }),
   logout: () => request<{ ok: true }>('logout', { body: {} }),
   status: () => request<Status>('status'),
@@ -50,6 +51,8 @@ export const api = {
   apply: (ruleId: number) => request<Status>('apply', { body: { ruleId } }),
   undo: (logId: number) => request<Status>('undo', { body: { logId } }),
   nextSeason: (seasonId: number) => request<Status>('next_season', { body: { seasonId } }),
+  resetSeason: (seasonId: number) => request<Status>('reset_season', { body: { seasonId } }),
+  updateTitle: (title: string) => request<Status>('update_title', { body: { title } }),
   createRule: (title: string, delta: number) => request<Status>('rule_create', { body: { title, delta } }),
   updateRule: (id: number, title: string, delta: number) =>
     request<Status>('rule_update', { body: { id, title, delta } }),

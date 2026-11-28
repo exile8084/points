@@ -22,12 +22,12 @@ export function ToastMessage({ toast, onDismiss }: { toast: Toast | null; onDism
           ) : (
             <CircleCheck className="size-5 shrink-0 text-emerald-400" aria-hidden />
           )}
-          <p className="flex-1">{toast.message}</p>
+          <p className="min-w-0 flex-1 break-words">{toast.message}</p>
           <button
             type="button"
             onClick={onDismiss}
             aria-label="알림 닫기"
-            className="flex size-9 items-center justify-center rounded-xl hover:bg-white/15"
+            className="flex size-11 shrink-0 items-center justify-center rounded-xl hover:bg-white/15"
           >
             <X className="size-4" aria-hidden />
           </button>

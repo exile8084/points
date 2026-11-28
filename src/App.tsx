@@ -9,6 +9,8 @@ import { RecentLogs } from './components/RecentLogs';
 import { RuleManager } from './components/RuleManager';
 import { RulePanel } from './components/RulePanel';
 import { ScoreCard } from './components/ScoreCard';
+import { SeasonSettings } from './components/SeasonSettings';
+import { TitleSettings } from './components/TitleSettings';
 import { ToastMessage } from './components/ToastMessage';
 import { usePoints } from './hooks/usePoints';
 import { api, isDatabaseExposed } from './lib/api';
@@ -24,7 +26,7 @@ const TABS = [
 
 export default function App() {
   const points = usePoints();
-  const { auth, status, busy, mutate, refresh, connectionError } = points;
+  const { appTitle, auth, status, busy, mutate, refresh, connectionError } = points;
   const [tab, setTab] = useState<Tab>('home');
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [exposed, setExposed] = useState(false);
@@ -43,6 +45,10 @@ export default function App() {
   }, [isAdmin]);
 
   useEffect(() => {
+    document.title = appTitle;
+  }, [appTitle]);
+
+  useEffect(() => {
     if (auth === 'anonymous') {
       setTab('home');
       setConfirmation(null);
@@ -50,7 +56,7 @@ export default function App() {
   }, [auth]);
 
   if (auth === 'anonymous') {
-    return <LoginScreen notice={points.notice} onLogin={points.login} />;
+    return <LoginScreen appTitle={appTitle} notice={points.notice} onLogin={points.login} />;
   }
 
   if (!status) {
@@ -108,9 +114,23 @@ export default function App() {
     });
   };
 
+  const askResetSeason = () => {
+    setConfirmation({
+      title: `${season.number}회차를 초기화할까요?`,
+      message: `${season.number}회차의 점수(현재 ${season.currentPoints}점, 이월 점수 포함)와 기록이 모두 삭제되고 0점이 됩니다. 마감한 지난 회차는 그대로 유지됩니다. 초기화는 되돌릴 수 없습니다.`,
+      confirmLabel: '초기화',
+      danger: true,
+      onConfirm: () =>
+        void mutate(
+          () => api.resetSeason(season.id),
+          (next) => `${next.season.number}회차를 초기화했습니다.`,
+        ),
+    });
+  };
+
   return (
     <div className="min-h-dvh pb-28">
-      <Header role={status.role} onLogout={() => void points.logout()} />
+      <Header appTitle={status.appTitle} role={status.role} onLogout={() => void points.logout()} />
 
       <nav className="border-b border-slate-200 bg-white" aria-label="주요 메뉴">
         <div className="mx-auto flex max-w-5xl px-2 sm:px-4">
@@ -134,9 +154,9 @@ export default function App() {
 
       <main className="mx-auto flex max-w-5xl flex-col gap-4 p-3 sm:gap-6 sm:p-6">
         {connectionError && (
-          <div role="alert" className="flex items-center gap-3 rounded-xl bg-slate-800 p-3 text-sm text-white">
+          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-800 p-3 text-sm text-white">
             <WifiOff className="size-5 shrink-0" aria-hidden />
-            <p className="flex-1">{connectionError} 화면의 점수가 최신이 아닐 수 있습니다.</p>
+            <p className="min-w-48 flex-1">{connectionError} 화면의 점수가 최신이 아닐 수 있습니다.</p>
             <button type="button" className="btn btn-secondary" onClick={() => void refresh()}>
               다시 시도
             </button>
@@ -146,7 +166,7 @@ export default function App() {
         {isAdmin && exposed && (
           <div role="alert" className="flex gap-3 rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900">
             <ShieldAlert className="size-5 shrink-0" aria-hidden />
-            <p>
+            <p className="min-w-0">
               <strong>보안 경고: 데이터베이스 파일을 누구나 내려받을 수 있습니다.</strong> 웹 서버가 .htaccess 를
               적용하지 않고 있습니다. README의 ‘DB 파일 보호’ 항목에 따라 Web Station 백엔드를 Apache로 바꾸거나 접근
               차단 설정을 추가한 뒤, 비밀번호를 변경하세요.
@@ -170,7 +190,7 @@ export default function App() {
         )}
 
         {activeTab === 'home' && (
-          <div className="grid items-start gap-4 sm:gap-6 lg:grid-cols-5">
+          <div className="grid grid-cols-1 items-start gap-4 sm:gap-6 lg:grid-cols-5">
             <div className="flex min-w-0 flex-col gap-4 sm:gap-6 lg:col-span-3">
               <ScoreCard season={season} goal={goal} isAdmin={isAdmin} busy={busy} onNextSeason={askNextSeason} />
               <RulePanel
@@ -212,12 +232,14 @@ export default function App() {
         )}
 
         {activeTab === 'manage' && (
-          <div className="grid items-start gap-4 sm:gap-6 lg:grid-cols-5">
+          <div className="grid grid-cols-1 items-start gap-4 sm:gap-6 lg:grid-cols-5">
             <div className="min-w-0 lg:col-span-3">
               <RuleManager rules={status.rules} busy={busy} mutate={mutate} confirm={setConfirmation} />
             </div>
-            <div className="min-w-0 lg:col-span-2">
+            <div className="flex min-w-0 flex-col gap-4 sm:gap-6 lg:col-span-2">
+              <TitleSettings appTitle={status.appTitle} busy={busy} mutate={mutate} />
               <PasswordSettings busy={busy} mutate={mutate} />
+              <SeasonSettings season={season} busy={busy} onReset={askResetSeason} />
             </div>
           </div>
         )}

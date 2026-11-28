@@ -29,6 +29,7 @@ export interface LogEntry {
 }
 
 export interface Status {
+  appTitle: string;
   role: Role;
   goal: number;
   /** 데이터가 바뀔 때마다 증가 */

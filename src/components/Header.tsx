@@ -1,7 +1,13 @@
 import { Eye, LogOut, ShieldCheck, Star } from 'lucide-react';
 import type { Role } from '../lib/types';
 
-export function Header({ role, onLogout }: { role: Role; onLogout: () => void }) {
+interface Props {
+  appTitle: string;
+  role: Role;
+  onLogout: () => void;
+}
+
+export function Header({ appTitle, role, onLogout }: Props) {
   const isAdmin = role === 'admin';
 
   return (
@@ -14,14 +20,26 @@ export function Header({ role, onLogout }: { role: Role; onLogout: () => void })
         <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 ring-1 ring-white/30">
           <Star className="size-5 fill-yellow-300 text-yellow-300" aria-hidden />
         </span>
-        <h1 className="mr-auto text-lg font-bold whitespace-nowrap">포인트 적립</h1>
+        {/* 긴 제목은 두 줄까지 보여 주고 나머지는 말줄임 처리합니다. */}
+        <h1 className="line-clamp-2 min-w-0 flex-1 text-base leading-tight font-bold sm:text-lg" title={appTitle}>
+          {appTitle}
+        </h1>
         <span
-          className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold whitespace-nowrap ${
+          className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold whitespace-nowrap sm:px-3 ${
             isAdmin ? 'bg-amber-300 text-amber-950' : 'bg-sky-100 text-sky-800'
           }`}
         >
           {isAdmin ? <ShieldCheck className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
-          {isAdmin ? '관리자 모드' : '멤버 · 읽기 전용'}
+          {/* 좁은 화면에서는 제목 자리를 위해 짧게 표시합니다. */}
+          {isAdmin ? (
+            <span>
+              관리자<span className="hidden sm:inline"> 모드</span>
+            </span>
+          ) : (
+            <span>
+              <span className="hidden sm:inline">멤버 · </span>읽기 전용
+            </span>
+          )}
         </span>
         <button
           type="button"

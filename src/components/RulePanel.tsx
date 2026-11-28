@@ -55,20 +55,20 @@ export function RulePanel({ rules, isAdmin, busy, onApply, onManage }: Props) {
                     type="button"
                     disabled={busy}
                     onClick={() => onApply(rule)}
-                    className={`flex h-full min-h-20 w-full flex-col items-center justify-center rounded-xl border-2 p-3 transition active:scale-95 disabled:opacity-50 ${
+                    className={`flex h-full min-h-20 w-full min-w-0 flex-col items-center justify-center rounded-xl border-2 p-3 transition active:scale-95 disabled:opacity-50 ${
                       group.positive
                         ? 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:border-emerald-500'
                         : 'border-rose-200 bg-rose-50 text-rose-900 hover:border-rose-500'
                     }`}
                   >
                     <span className="text-2xl font-extrabold tabular-nums">{formatDelta(rule.delta)}</span>
-                    <span className="text-sm font-semibold">{rule.title}</span>
+                    <span className="max-w-full text-sm font-semibold break-words">{rule.title}</span>
                   </button>
                 ) : (
                   <div className="flex items-center justify-between gap-3 py-2.5">
-                    <span className="min-w-0">{rule.title}</span>
+                    <span className="min-w-0 break-words">{rule.title}</span>
                     <span
-                      className={`font-bold tabular-nums ${group.positive ? 'text-emerald-700' : 'text-rose-700'}`}
+                      className={`shrink-0 font-bold whitespace-nowrap tabular-nums ${group.positive ? 'text-emerald-700' : 'text-rose-700'}`}
                     >
                       {formatDelta(rule.delta)}
                     </span>

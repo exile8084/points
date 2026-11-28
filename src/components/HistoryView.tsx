@@ -68,7 +68,7 @@ export function HistoryView({ seasons, goal, revision, onUnauthorized }: Props) 
   };
 
   return (
-    <div className="grid items-start gap-4 sm:gap-6 lg:grid-cols-5">
+    <div className="grid grid-cols-1 items-start gap-4 sm:gap-6 lg:grid-cols-5">
       <section className="card min-w-0 lg:col-span-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-lg font-bold">
@@ -136,7 +136,7 @@ export function HistoryView({ seasons, goal, revision, onUnauthorized }: Props) 
                       : 'border-slate-200 hover:border-indigo-300'
                   }`}
                 >
-                  <span className="flex items-center justify-between gap-2">
+                  <span className="flex flex-wrap items-center justify-between gap-x-2">
                     <strong>{season.number}회차</strong>
                     <span className="font-bold text-amber-700 tabular-nums">최종 {season.currentPoints}점</span>
                   </span>

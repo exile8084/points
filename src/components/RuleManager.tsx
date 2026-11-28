@@ -43,14 +43,14 @@ function RuleForm({ initial, busy, onSubmit, onCancel }: FormProps) {
         />
       </label>
       <div className="flex flex-wrap items-end gap-3">
-        <div role="group" aria-label="적립 또는 차감" className="flex rounded-xl border border-slate-300 bg-white p-1">
+        <div role="group" aria-label="적립 또는 차감" className="flex shrink-0 rounded-xl border border-slate-300 bg-white p-1">
           {[true, false].map((value) => (
             <button
               key={String(value)}
               type="button"
               aria-pressed={positive === value}
               onClick={() => setPositive(value)}
-              className={`flex min-h-9 items-center gap-1 rounded-lg px-3 text-sm font-semibold ${
+              className={`flex min-h-10 items-center gap-1 rounded-lg px-3 text-sm font-semibold whitespace-nowrap ${
                 positive === value ? (value ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white') : 'text-slate-600'
               }`}
             >
@@ -138,16 +138,16 @@ export function RuleManager({ rules, busy, mutate, confirm }: Props) {
             ) : (
               <div className="flex items-center gap-2">
                 <span
-                  className={`min-w-14 rounded-lg px-2 py-1 text-center text-sm font-bold tabular-nums ${
+                  className={`min-w-14 shrink-0 rounded-lg px-2 py-1 text-center text-sm font-bold whitespace-nowrap tabular-nums ${
                     rule.delta > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
                   }`}
                 >
                   {formatDelta(rule.delta)}
                 </span>
-                <span className="min-w-0 flex-1 font-medium">{rule.title}</span>
+                <span className="min-w-0 flex-1 font-medium break-words">{rule.title}</span>
                 <button
                   type="button"
-                  className="flex size-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                  className="flex size-11 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
                   aria-label={`${rule.title} 수정`}
                   onClick={() => setEditingId(rule.id)}
                 >
@@ -155,7 +155,7 @@ export function RuleManager({ rules, busy, mutate, confirm }: Props) {
                 </button>
                 <button
                   type="button"
-                  className="flex size-11 items-center justify-center rounded-xl text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                  className="flex size-11 shrink-0 items-center justify-center rounded-xl text-rose-600 hover:bg-rose-50 disabled:opacity-50"
                   aria-label={`${rule.title} 삭제`}
                   disabled={busy}
                   onClick={() => askDelete(rule)}

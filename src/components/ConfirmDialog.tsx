@@ -32,11 +32,11 @@ export function ConfirmDialog({ confirmation, onClose }: Props) {
     >
       {confirmation && (
         <>
-          <h2 id="confirm-title" className="text-lg font-bold text-slate-900">
+          <h2 id="confirm-title" className="text-lg font-bold break-words text-slate-900">
             {confirmation.title}
           </h2>
-          <p className="mt-2 text-sm text-slate-600">{confirmation.message}</p>
-          <div className="mt-6 flex justify-end gap-2">
+          <p className="mt-2 text-sm break-words text-slate-600">{confirmation.message}</p>
+          <div className="mt-6 flex flex-wrap justify-end gap-2">
             <button type="button" className="btn btn-secondary" onClick={onClose} autoFocus>
               취소
             </button>
