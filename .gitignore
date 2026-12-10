@@ -31,3 +31,4 @@ webhook.php
 public/api/data/*.db
 public/api/data/*.db-*
 public/api/data/secret.php
+.team/screenshots/

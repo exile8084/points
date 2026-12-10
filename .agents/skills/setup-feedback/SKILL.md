@@ -29,5 +29,5 @@ description: 공통 기능(개선 요청·오류 신고 자동 처리 시스템)
      ```
 
 3. **구현·검증 및 자동 아카이브**
-   - `/check-grade` → `/final-review` 순서로 구현과 검증을 진행한다.
+   - `/check-grade` → `/final-review` 순서로 구현과 검증을 진행한다. 두 명령은 사용자가 직접 입력하므로 해당 단계를 안내하고 멈춘다.
    - `/final-review`에서 최종 승인(`PASS`)이 확정되면 `final-review` 스킬 4번 절차에 따라 `TODO.md` 항목 삭제 및 `.agents/skills/setup-feedback/`의 `.agents/archive/setup-feedback/` 이동까지 함께 커밋된다.
